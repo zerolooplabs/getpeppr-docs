@@ -16,7 +16,7 @@ const peppol = new Peppol({ apiKey: "sk_sandbox_..." });
 // once the issuing legal entity has its SIREN (0002) registered BEFORE its 0225
 // directory address — otherwise the send is refused with
 // 422 invoices.france_regime_not_eligible. A declared invoice's number must also
-// follow BR-FR-01 (at most 20 characters until 2026-12-01).
+// follow BR-FR-01 (at most 35 characters: letters, digits and + - _ /).
 // See https://getpeppr.dev/docs/france/#send.
 const result = await peppol.invoices.send({
   number: "INV-2026-042",

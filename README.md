@@ -230,6 +230,9 @@ Platform accounts manage their customers with a **master key** (a standard key g
 | `POST` | `/v1/legal-entities` | `legalEntities.create()` | Create a customer, idempotent by `externalId` (`202` created, `200` already existed) |
 | `GET` | `/v1/legal-entities` | `legalEntities.list()` | List customers, newest first (paginated) |
 | `GET` | `/v1/legal-entities/:id` | `legalEntities.get()` | Read one customer and its status |
+| `POST` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.requestFormalAgreement()` | France: issue the formal agreement signing link (`201`) |
+| `GET` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.getFormalAgreement()` | France: read the formal agreement's state |
+| `DELETE` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.revokeFormalAgreement()` | France: relay the company's written revocation (`?agreementNumber=`) |
 
 #### Network role (send-only)
 
@@ -284,6 +287,28 @@ After creation:
 
 A document that reaches getpeppr for a send-only customer is not delivered and not billed: you receive `inbound.document.undeliverable` with reason `send_only_entity`. Every code is in the [result catalogue](https://getpeppr.dev/docs/api-results/).
 
+#### French customers: the formal agreement
+
+Every `0225` address is registered in the French directory, which requires a signed formal agreement first: a mandate (form 2A) and the agreement (form 2B), prepared by getpeppr as one PDF. The company's legal representative signs and getpeppr countersigns; your platform is not a party. Until the agreement exists, the customer's `0225` identifier stays in provisioning, and in production a `0225` registration is refused with `422 legal_entities.fr_annuaire_production_unavailable`. In the sandbox the signature is simulated (`method: "sandbox_simulated"`).
+
+```typescript
+// @getpeppr/sdk 6.9.0 or later. Master key.
+const { signingUrl, formalAgreement } = await peppol.legalEntities.requestFormalAgreement("le_id");
+// Show signingUrl to the company's legal representative (valid 30 days; treat it as a secret).
+console.log(formalAgreement.status); // "awaiting_signature"
+
+const agreement = await peppol.legalEntities.getFormalAgreement("le_id");
+if (agreement.status === "in_force") console.log(agreement.addresses);
+
+// When the company revokes it in writing, relay it, naming the agreement it revoked:
+const revoked = await peppol.legalEntities.revokeFormalAgreement("le_id", {
+  agreementNumber: agreement.agreementNumber,
+});
+console.log(revoked.formalAgreement.endReason, revoked.addressesRemovalPending);
+```
+
+`legal_entity.formal_agreement_signed` means signed by both parties, not registered: wait for `legal_entity.registered`; the agreement reads `in_force` once deposited. Refusals: `422 legal_entities.formal_agreement_not_applicable` (no `0225` address), `409 legal_entities.formal_agreement_already_signed`, `409 legal_entities.formal_agreement_awaiting_getpeppr`, `409 legal_entities.formal_agreement_not_revocable`, and `404 legal_entities.formal_agreement_not_found` on a read before any request. See [The formal agreement](https://getpeppr.dev/docs/platform/legal-entities/france/#formal-agreement).
+
 ### Webhooks
 
 Verify incoming webhook signatures using HMAC-SHA256:
@@ -324,6 +349,7 @@ console.log(event.type); // e.g. "invoice.sent"
 | `legal_entity.send_ready` | A send-only sub-tenant (`networkRole: "send_only"`) is ready to send: its authority is proven and another access point receives its invoices. `legal_entity.registered` is never sent for this role |
 | `legal_entity.suspended` | A send-only sub-tenant can no longer send; `suspension.reasons` says why (receiving registration not found, lost or unverifiable, or blocked by getpeppr) |
 | `legal_entity.resumed` | A suspended send-only sub-tenant can send again. For these three events only the latest transition is delivered: order them by `occurredAt` per `legalEntityId`, and treat `status` on the legal entity as authoritative |
+| `legal_entity.formal_agreement_signed` | A French sub-tenant's formal agreement is signed by the company and countersigned by getpeppr. It is not a registration: wait for `legal_entity.registered` |
 | `peppol_identifier.verified` | A Peppol identifier completed registry verification |
 | `peppol_identifier.verification_failed` | A Peppol identifier failed registry verification |
 | `inbound.invoice.received` | An invoice addressed to your Legal Entity was received from the Peppol network |

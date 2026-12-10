@@ -104,7 +104,7 @@ Full documentation is available at **[getpeppr.dev/docs](https://getpeppr.dev/do
 | [Contacts & Directory](https://getpeppr.dev/docs/contacts/) | Contact management and Peppol Directory lookup |
 | [France](https://getpeppr.dev/docs/france/) | Domestic French B2B under the 2026 reform — SIREN/SIRET, directory registration, French statuses, payment reporting |
 | [Document Status](https://getpeppr.dev/docs/document-status/) | Tracking delivery lifecycle |
-| [Webhooks](https://getpeppr.dev/docs/webhooks/) | Real-time event notifications |
+| [Webhooks](https://getpeppr.dev/docs/webhooks/) | Delivery status, inbound reception and platform lifecycle events |
 | [Platform & Multi-Tenant](https://getpeppr.dev/docs/platform/) | Sending on behalf of sub-tenants, legal entity lifecycle, and platform webhooks |
 | [Error Handling](https://getpeppr.dev/docs/error-handling/) | Error types, status codes, retries |
 | [CLI](https://getpeppr.dev/docs/cli/) | Send invoices, manage credentials, validate, scaffold, convert, and lookup — all from the terminal |
@@ -363,6 +363,8 @@ See the full [Webhooks guide](https://getpeppr.dev/docs/webhooks/) for payload s
 #### Inbound Reception
 
 When a supplier on the Peppol network sends an invoice or credit note **to** one of your Legal Entities, getpeppr stores the document and dispatches an `inbound.invoice.received` or `inbound.creditnote.received` event. Every Legal Entity created with the default `networkRole`, `send_and_receive`, receives from the day it is registered, in sandbox and in production, with nothing to enable. A [`send_only`](#network-role-send-only) Legal Entity never receives at getpeppr — its company keeps receiving at its other access point — so no `inbound.*.received` event is sent for it.
+
+Inbound events are not sent at the moment of network delivery: getpeppr collects received documents every 5 minutes, in sandbox and in production. A delivered document appears in `GET /v1/received-documents`, and its `inbound.*.received` event is sent, at the next collection rather than at the moment of delivery. A cadence, not a guaranteed delay (a backlog or an incident can hold a document for longer): an empty list right after a send is normal, and every list response says so in `reception.collection_interval_seconds` ([details](https://getpeppr.dev/docs/webhooks/#reception-timing)).
 
 > **Not to be confused with `invoice.received`** — that outbound event means a document _you sent_ was acknowledged by the recipient's access point. The `inbound.*` events mean a document was sent _to you_ by a third party.
 

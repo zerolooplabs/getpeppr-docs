@@ -573,7 +573,7 @@
       "name": "Validation",
       "item": [
         {
-          "name": "Validate Invoice (Client)",
+          "name": "Validate Invoice (Basic)",
           "request": {
             "method": "POST",
             "header": [

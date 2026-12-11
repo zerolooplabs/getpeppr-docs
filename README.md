@@ -151,6 +151,8 @@ send → track status → export (PDF, XML)
 | `GET` | `/v1/invoices` | `invoices.list()` | List invoices (paginated) |
 | `GET` | `/v1/invoices/:id` | `invoices.getStatus()` | Get invoice details and delivery status |
 | `GET` | `/v1/invoices/:id/as/:format` | `invoices.getAs()` | Download the transmitted document — UBL XML (`original`, `payload`, `xml.ubl.invoice.bis3`); `pdf` only when the access point rendered one, otherwise `404` with result code `invoices.export_format_unavailable`. The XML is never substituted for the PDF — request it explicitly |
+| `POST` | `/v1/invoices/import` | `invoices.importFile()` | Validate against official OpenPeppol rulebooks and send a UBL Invoice or CreditNote you built yourself (base64-encoded JSON body) |
+| `POST` | `/v1/invoices/:id/mark-as` | `invoices.markAs()` | France: report a French CTC invoice as `paid` (*signalement d'encaissement*); other states return `501` |
 
 Invoices are immutable after submission — there are no drafts, updates, or deletes. To correct an invoice, send a credit note.
 
@@ -214,6 +216,7 @@ Convenience method: `directory.searchByVat(vatNumber)` — searches by VAT numbe
 |--------|----------|------------|-------------|
 | `POST` | `/v1/validate` | — (`peppol.validate()` runs locally, without a network call) | Presence check of the required fields; no SDK wrapper |
 | `POST` | `/v1/validate/server` | `invoices.validateServer()` | Gateway-side validation with SDK checks, UBL generation status, and offline Peppol business rules |
+| `POST` | `/v1/validate/ubl` | — (no SDK wrapper) | Validate a UBL XML document you produced yourself against the official OpenPeppol and EN 16931 rulebooks |
 
 ### Events
 
@@ -230,6 +233,8 @@ Platform accounts manage their customers with a **master key** (a standard key g
 | `POST` | `/v1/legal-entities` | `legalEntities.create()` | Create a customer, idempotent by `externalId` (`202` created, `200` already existed) |
 | `GET` | `/v1/legal-entities` | `legalEntities.list()` | List customers, newest first (paginated) |
 | `GET` | `/v1/legal-entities/:id` | `legalEntities.get()` | Read one customer and its status |
+| `DELETE` | `/v1/legal-entities/:id` | `legalEntities.archive()` | Archive (soft-delete) a customer; archived customers can no longer send |
+| `POST` | `/v1/legal-entities/:id/attestation` | `legalEntities.requestAttestation()` | Production: send or refresh the customer authorisation email (`202`) |
 | `POST` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.requestFormalAgreement()` | France: issue the formal agreement signing link (`201`) |
 | `GET` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.getFormalAgreement()` | France: read the formal agreement's state |
 | `DELETE` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.revokeFormalAgreement()` | France: relay the company's written revocation (`?agreementNumber=`) |
@@ -336,7 +341,7 @@ console.log(event.type); // e.g. "invoice.sent"
 | `invoice.sent` | Invoice successfully delivered to recipient's access point |
 | `invoice.accepted` | Recipient accepted the invoice |
 | `invoice.refused` | Recipient rejected the invoice |
-| `invoice.error` | Delivery failed (final state) |
+| `invoice.error` | The invoice failed (final state): delivery failed, our Peppol access point refused to process the document before sending it (this can follow a `201` from `POST /v1/invoices/import`), or the recipient's accredited platform rejected it after receiving it (France: *Rejetée*, 213). Correct it and send again. `detail.platformFiscal` is set when the recipient's platform rejected it; otherwise `detail.delivery.code` names a delivery failure (`failed`) or a refusal to process (`unprocessable_entity`) |
 | `invoice.registered` | Cleared by tax authority (e.g., KSA, PT) |
 | `invoice.received` | Receipt acknowledged by recipient |
 | `invoice.paid` | Payment confirmed by recipient |
@@ -374,15 +379,17 @@ Inbound events are not sent at the moment of network delivery: getpeppr collects
 
 > **Not to be confused with `invoice.received`** — that outbound event means a document _you sent_ was acknowledged by the recipient's access point. The `inbound.*` events mean a document was sent _to you_ by a third party.
 
-Delivery is at-least-once: **deduplicate on `data.receivedDocumentId`**, the stable idempotency key for inbound events (one received document, one id, however many deliveries). The UBL XML is embedded in the payload as base64 (`data.document.content`) for documents up to 512 KB; larger documents set `content` to `null` with `contentOmittedReason: "size"`. Fetch those — and any document you did not persist — from the retrieval API:
+Delivery is at-least-once: **deduplicate on `data.receivedDocumentId`**, the stable idempotency key for inbound events (one received document, one id, however many deliveries). The UBL XML is embedded in the payload as base64 (`data.document.content`) for documents up to 512 KB; larger documents set `content` to `null` with `contentOmittedReason: "size"`. Fetch those — and any document you did not persist — or send Peppol BIS Invoice Responses (accept, reject, query, paid…) through the received-documents API:
 
-```
-GET /v1/received-documents                 # paginated list, newest first
-GET /v1/received-documents/{id}            # one document
-GET /v1/received-documents/{id}/as/xml     # the original UBL, byte for byte
-```
+| Method | Endpoint | SDK Method | Description |
+|--------|----------|------------|-------------|
+| `GET` | `/v1/received-documents` | — (no SDK wrapper) | Paginated list of received documents, newest first |
+| `GET` | `/v1/received-documents/:id` | — (no SDK wrapper) | Get one received document and its metadata |
+| `GET` | `/v1/received-documents/:id/as/xml` | — (no SDK wrapper) | Download the original UBL XML, byte for byte |
+| `POST` | `/v1/received-documents/:id/responses` | `receivedDocuments.respond()` | Send a Peppol BIS Invoice Response (`AB`, `IP`, `UQ`, `CA`, `RE`, `AP`, `PD`) to the sender (`202`) |
+| `GET` | `/v1/received-documents/:id/responses` | `receivedDocuments.listResponses()` | List Invoice Responses sent on a received document, oldest first, with delivery state |
 
-Use `data.receivedDocumentId` as `{id}`. The list accepts `limit`, `offset`, and `legalEntityId` to filter by receiving Legal Entity. Results are scoped to your account **and to the environment of your API key** — a sandbox key never returns production documents.
+Use `data.receivedDocumentId` as `:id`. The list accepts `limit`, `offset`, and `legalEntityId` to filter by receiving Legal Entity. Results are scoped to your account **and to the environment of your API key** — a sandbox key never returns production documents.
 
 ---
 
@@ -431,9 +438,9 @@ for await (const invoice of peppol.invoices.listAll()) {
 }
 ```
 
-Also available on `contacts.listAll()`, `bankAccounts.listAll()`, and `events.listAll()`.
+Also available on `contacts.listAll()`, `bankAccounts.listAll()`, `events.listAll()`, and `legalEntities.listAll()`.
 
-> **Note:** `invoices.list()` returns outbound invoice submissions (invoices you sent). Inbound documents (invoices and credit notes sent _to_ you) are delivered through the `inbound.*` webhook events and can be read back from `GET /v1/received-documents` (see [Inbound Reception](#inbound-reception)). **The SDK does not wrap those endpoints yet** — call them over HTTP with your API key in the meantime.
+> **Note:** `invoices.list()` returns outbound invoice submissions (invoices you sent). Inbound documents (invoices and credit notes sent _to_ you) are delivered through the `inbound.*` webhook events and can be read back from `GET /v1/received-documents` (see [Inbound Reception](#inbound-reception)). **The SDK does not wrap those retrieval endpoints yet** (it wraps Invoice Responses via `receivedDocuments.respond()` and `receivedDocuments.listResponses()`) — call them over HTTP with your API key in the meantime.
 
 ### Batch Send
 

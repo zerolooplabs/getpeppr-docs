@@ -738,7 +738,7 @@
     },
     {
       "name": "Received Documents",
-      "description": "Documents other Peppol participants sent TO your Legal Entities. Reception is on for every Legal Entity, nothing to enable.",
+      "description": "Documents other Peppol participants sent TO your Legal Entities. Every send_and_receive Legal Entity receives from registration with nothing to enable; send_only Legal Entities never receive at getpeppr.",
       "item": [
         {
           "name": "List received documents",
@@ -755,7 +755,7 @@
                 "received-documents"
               ]
             },
-            "description": "Paginated, newest first. Optional legalEntityId, limit, offset."
+            "description": "Paginated, newest first. Optional legalEntityId, limit, offset. Inbound documents are collected every 5 minutes (cadence reported in reception.collection_interval_seconds; a cadence, not a guaranteed delay), so an empty list right after a send is normal."
           },
           "response": []
         },

@@ -262,17 +262,23 @@ if (current.status === "suspended") console.log(current.suspension?.reasons);
 
 The SDK copies these fields only when the response carries them well-formed: read an absent `networkRole` as unknown, never as `send_and_receive`. In production a send-only customer does not reach `active` and cannot send yet: the authorisation it needs is not open. In the sandbox its authorisation is simulated (`authorisation.method` is `sandbox_simulated`) and getpeppr checks its receiving on the Peppol test network within minutes: a test-range number that no access point serves ends `suspended` (`receiving_registration_not_found`), while getpeppr's sandbox proof identity `0208:0000146389` (optionally followed by `9925:BE0000146389`) counts as received elsewhere, becomes `active` and can send to a test buyer. See [Network role](https://getpeppr.dev/docs/platform/legal-entities/#network-role).
 
-Send-only refusals at creation. Nothing is created when one applies. In production, an account that is not enabled gets the `403` first. Otherwise the checks from the country down run in the order of the table, before the rest of the body, the first refusal winning.
+Send-only refusals at creation. Nothing is created when one applies. First, before the rest of the body, these checks run in the order of the table, the first refusal winning:
 
 | Status | Result code | When |
 |--------|-------------|------|
 | `403` | `legal_entities.send_only_not_enabled` | Production: the account is not enabled for send-only (contact support, or use `send_and_receive`). Never in the sandbox |
 | `422` | `legal_entities.send_only_not_available_in_country` | The country does not offer send-only (Belgium only) |
 | `422` | `legal_entities.send_only_proof_identifier_missing` | The identifiers do not start with the one the company already receives on (in Belgium, its enterprise number, scheme `0208`) |
-| `400` | `legal_entities.identifier_set_invalid` | Anything other than that identifier, optionally followed by its VAT number (scheme `9925`, sandbox only for now) |
+| `400` | `legal_entities.identifier_set_invalid` | Anything other than that identifier, optionally followed by its own VAT number (scheme `9925`, `BE` plus the same enterprise number; sandbox only for now, see below) |
 | `422` | `legal_entities.send_only_customer_reference_missing` | Production: `customerReference` is missing |
-| `422` | `legal_entities.send_only_sandbox_identity_required` | Sandbox: an identifier outside the sandbox test range (`0000` plus six digits with a valid modulo-97 check, never a real company's, that no access point already serves on the Peppol test network) |
+| `422` | `legal_entities.send_only_sandbox_identity_required` | Sandbox: an identifier outside the sandbox test range (`0000` plus six digits with a valid modulo-97 check, never a real company's) |
+
+Then the rest of the body, the order of the identifiers and their duplicates are checked (`400`). In production a send-only customer carries one identifier: a set receives `422 legal_entities.multiple_identifiers_production_unavailable`. Last, before anything is created, getpeppr reads the Peppol network:
+
+| Status | Result code | When |
+|--------|-------------|------|
 | `422` | `legal_entities.receiving_registration_not_found` | Production: no access point publishes a receiving service for that identifier |
+| `422` | `legal_entities.send_only_sandbox_identity_required` | Sandbox: an access point already serves a test-range identifier on the Peppol test network (getpeppr's own sandbox proof identities, such as `0208:0000146389`, are the exception) |
 | `503` | `legal_entities.receiving_registration_unverifiable` | The Peppol network could not be read, in either environment; retry the same request |
 
 Also at creation: `400 legal_entities.network_role_invalid` when `networkRole` is neither value, and, when the `externalId` already exists, `409 legal_entities.network_role_change_not_available` (another role) or `409 legal_entities.customer_reference_immutable` (another `customerReference`).

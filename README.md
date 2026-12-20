@@ -102,7 +102,7 @@ Full documentation is available at **[getpeppr.dev/docs](https://getpeppr.dev/do
 | [Listing Invoices](https://getpeppr.dev/docs/receiving/) | Browsing your sent invoices |
 | [Validation](https://getpeppr.dev/docs/validation/) | Client-side and server-side validation before sending |
 | [Contacts & Directory](https://getpeppr.dev/docs/contacts/) | Contact management and Peppol Directory lookup |
-| [France](https://getpeppr.dev/docs/france/) | Domestic French B2B under the 2026 reform — SIREN/SIRET, directory registration, French statuses, payment reporting |
+| [France](https://getpeppr.dev/docs/france/) | Domestic French B2B under the 2026 reform (**regulated flow is sandbox-only for now**) — SIREN/SIRET, directory registration, French statuses, payment reporting |
 | [Document Status](https://getpeppr.dev/docs/document-status/) | Tracking delivery lifecycle |
 | [Webhooks](https://getpeppr.dev/docs/webhooks/) | Delivery status, inbound reception and platform lifecycle events |
 | [Platform & Multi-Tenant](https://getpeppr.dev/docs/platform/) | Sending on behalf of sub-tenants, legal entity lifecycle, and platform webhooks |
@@ -131,7 +131,7 @@ Import the collection into Postman for interactive API exploration.
 | Python | [`examples/python/`](examples/python/) | HTTP examples with `requests` |
 | cURL | [`examples/curl/`](examples/curl/) | Command-line examples |
 
-The key in each example tells you where it runs. An `sk_sandbox_` example sends only to the test receiver `9925:BE0314595348` — `invoice-workflow` runs as written with your sandbox key and is the full send → status → export path. The French example (`send-invoice-france`) is the exception: it addresses a French buyer and needs a French sender, see the [France guide](https://getpeppr.dev/docs/france/). It is an ordinary Peppol send, **not declared to the French regulated flow**: a regulated French invoice adds a `france` block (`cadreDeFacturation`), which the issuing identity must be registered for — see [Declaring the regulated French flow](https://getpeppr.dev/docs/france/#send). An `sk_live_` example (`send-invoice`, `send-credit-note`, `allowances-charges`) shows a production invoice with a realistic customer and 21 % VAT: replace the buyer with your own customer before running it.
+The key in each example tells you where it runs. An `sk_sandbox_` example sends only to the test receiver `9925:BE0314595348` — `invoice-workflow` runs as written with your sandbox key and is the full send → status → export path. The French example (`send-invoice-france`) is the exception: it addresses a French buyer and needs a French sender, see the [France guide](https://getpeppr.dev/docs/france/). It is an ordinary Peppol send. The [regulated French flow](https://getpeppr.dev/docs/france/#send) is **sandbox-only for now** and requires an eligible issuing identity and a `france` block (`cadreDeFacturation`). An `sk_live_` example (`send-invoice`, `send-credit-note`, `allowances-charges`) shows a production invoice with a realistic customer and 21 % VAT: replace the buyer with your own customer before running it.
 
 ---
 
@@ -235,7 +235,7 @@ Platform accounts manage their customers with a **master key** (a standard key g
 | `GET` | `/v1/legal-entities/:id` | `legalEntities.get()` | Read one customer and its status |
 | `DELETE` | `/v1/legal-entities/:id` | `legalEntities.archive()` | Archive (soft-delete) a customer; archived customers can no longer send |
 | `POST` | `/v1/legal-entities/:id/attestation` | `legalEntities.requestAttestation()` | Production: send or refresh the customer authorisation email (`202`) |
-| `POST` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.requestFormalAgreement()` | France: issue the formal agreement signing link (`201`) |
+| `POST` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.requestFormalAgreement()` | France: issue a signing link in the sandbox only (`201`). Production master keys receive `422 legal_entities.fr_annuaire_production_unavailable` |
 | `GET` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.getFormalAgreement()` | France: read the formal agreement's state |
 | `DELETE` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.revokeFormalAgreement()` | France: relay the company's written revocation (`?agreementNumber=`) |
 
@@ -300,10 +300,12 @@ A document that reaches getpeppr for a send-only customer is not delivered and n
 
 #### French customers: the formal agreement
 
-Every `0225` address is registered in the French directory, which requires a signed formal agreement first: a mandate (form 2A) and the agreement (form 2B), prepared by getpeppr as one PDF. The company's legal representative signs and getpeppr countersigns; your platform is not a party. Until the agreement exists, the customer's `0225` identifier stays in provisioning, and in production a `0225` registration is refused with `422 legal_entities.fr_annuaire_production_unavailable`. In the sandbox the signature is simulated (`method: "sandbox_simulated"`).
+Registering a `0225` address in the French directory requires a signed formal agreement. getpeppr prepares the mandate (form 2A) and the agreement (form 2B) as one PDF. The company's legal representative signs and getpeppr countersigns. Your platform is not a party to the agreement. Until both parties sign, the customer's `0225` identifier stays in provisioning.
+
+**Request signing links in the sandbox only.** The sandbox simulates the signature (`method: "sandbox_simulated"`). In production, getpeppr refuses both `0225` registration and signing link requests. You can still read an existing agreement (`GET`) or revoke it (`DELETE`).
 
 ```typescript
-// @getpeppr/sdk 6.9.0 or later. Master key.
+// @getpeppr/sdk 6.9.0 or later. Sandbox master key.
 const { signingUrl, formalAgreement } = await peppol.legalEntities.requestFormalAgreement("le_id");
 // Show signingUrl to the company's legal representative (valid 30 days; treat it as a secret).
 console.log(formalAgreement.status); // "awaiting_signature"
@@ -318,7 +320,7 @@ const revoked = await peppol.legalEntities.revokeFormalAgreement("le_id", {
 console.log(revoked.formalAgreement.endReason, revoked.addressesRemovalPending);
 ```
 
-`legal_entity.formal_agreement_signed` means signed by both parties, not registered: wait for `legal_entity.registered`; the agreement reads `in_force` once deposited. Refusals: `422 legal_entities.formal_agreement_not_applicable` (no `0225` address), `409 legal_entities.formal_agreement_already_signed`, `409 legal_entities.formal_agreement_awaiting_getpeppr`, `409 legal_entities.formal_agreement_not_revocable`, and `404 legal_entities.formal_agreement_not_found` on a read before any request. See [The formal agreement](https://getpeppr.dev/docs/platform/legal-entities/france/#formal-agreement).
+`legal_entity.formal_agreement_signed` means signed by both parties, not registered: wait for `legal_entity.registered`; the agreement reads `in_force` once deposited. Refusals: `422 legal_entities.fr_annuaire_production_unavailable` (production `POST` for a signing link on an entity you own, or production `0225` registration), `422 legal_entities.formal_agreement_not_applicable` (no `0225` address), `409 legal_entities.formal_agreement_already_signed`, `409 legal_entities.formal_agreement_awaiting_getpeppr`, `409 legal_entities.formal_agreement_not_revocable`, and `404 legal_entities.formal_agreement_not_found` on a read before any request. See [The formal agreement](https://getpeppr.dev/docs/platform/legal-entities/france/#formal-agreement).
 
 ### Webhooks
 

@@ -11,7 +11,11 @@ const peppol = new Peppol({ apiKey: "sk_sandbox_..." });
 //
 // ⚠️ This is an ORDINARY Peppol send to a French buyer: it carries no `france`
 // block, so it is NOT declared to the French regulated flow. The regime is never
-// inferred from the buyer's country. To issue a regulated French invoice, add
+// inferred from the buyer's country.
+//
+// The regulated French flow is sandbox-only for now. Production requires
+// getpeppr to explicitly open the exact 0225 address for a direct legal entity
+// under an active mandate. To test the regulated flow in the sandbox, add
 //   france: { cadreDeFacturation: "S1" }  // the use case (AFNOR XP Z12-012)
 // once the issuing legal entity has its SIREN (0002) registered BEFORE its 0225
 // directory address — otherwise the send is refused with

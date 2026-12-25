@@ -357,7 +357,7 @@ console.log(event.type); // e.g. "invoice.sent"
 | `legal_entity.verification_failed` | Platform sub-tenant registry verification failed |
 | `legal_entity.unsupported_scheme` | Platform sub-tenant identifier uses a scheme with no automatic validator |
 | `legal_entity.awaiting_authz` | Platform sub-tenant authorisation email is awaiting customer action |
-| `legal_entity.awaiting_release` | Production: platform sub-tenant authorised, but another Peppol access point still holds the address; getpeppr registers it automatically once released (`heldBy` names that access point's SMP host when known) |
+| `legal_entity.awaiting_release` | In production, the sub-tenant has authorised registration, but another Peppol access point holds the address (`heldBy` names its SMP host when known). getpeppr checks for up to 30 days and may register the identifier once it is free. Checks can stop early without an event if the entity becomes ineligible or the platform has no active contract. If the window expires without registration, the status changes to `provisioning_failed` and getpeppr emits `legal_entity.registration_failed`. The platform can retry without a new authorisation. |
 | `legal_entity.registration_failed` | Platform sub-tenant identity verified but network (SMP) registration failed |
 | `legal_entity.send_ready` | A send-only sub-tenant (`networkRole: "send_only"`) is ready to send: its authority is proven and another access point receives its invoices. `legal_entity.registered` is never sent for this role |
 | `legal_entity.suspended` | A send-only sub-tenant can no longer send; `suspension.reasons` says why (receiving registration not found, lost or unverifiable, or blocked by getpeppr) |

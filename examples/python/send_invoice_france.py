@@ -7,8 +7,12 @@ French VAT rates: standard 20%, reduced 10% / 5.5% / 2.1%.
 
 Warning: this is an ORDINARY Peppol send to a French buyer. It carries no
 "france" block, so it is NOT declared to the French regulated flow: the regime
-is never inferred from the buyer's country. To issue a regulated French invoice,
-add "france": {"cadreDeFacturation": "S1"} (the use case, AFNOR XP Z12-012) once
+is never inferred from the buyer's country.
+
+The regulated French flow is sandbox-only for now. Production requires
+getpeppr to explicitly open the exact 0225 address for a direct legal entity
+under an active mandate. To test the regulated flow in the sandbox, add
+"france": {"cadreDeFacturation": "S1"} (the use case, AFNOR XP Z12-012) once
 the issuing legal entity has its SIREN (0002) registered BEFORE its 0225
 directory address -- otherwise the send is refused with
 422 invoices.france_regime_not_eligible. A declared invoice's number must also

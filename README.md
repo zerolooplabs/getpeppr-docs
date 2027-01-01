@@ -371,9 +371,9 @@ console.log(event.type); // e.g. "invoice.sent"
 | `test.ping` | Test event sent during endpoint setup |
 | `*` | Wildcard — subscribes to every event type except `invoice.status_changed`, which is opt-in |
 
-**Tracking a registration in production.** A past-due or suspended platform contract or a new identity check pauses registration. If the pause lasts until `registrationDetail.waitingUntil`, getpeppr checks once more. It makes the final attempt only if the cause has cleared by that check. Otherwise it stops registration. Wait for `legal_entity.registered` or `legal_entity.registration_failed` before closing your follow-up.
+**Tracking a registration in production.** A past-due or suspended platform contract or a new identity check pauses registration. If the pause lasts until `registrationDetail.waitingUntil`, getpeppr checks once more. It makes the final attempt only if the cause has cleared by that check. Otherwise it stops registration. Calling `legalEntities.requestAttestation()` after the deadline but before that last check can return `409`. Wait for `legal_entity.registered` or `legal_entity.registration_failed` before closing your follow-up.
 
-With SDK 6.10.0 or later, `legalEntities.get()` exposes `registrationStop.reason` when getpeppr stopped registration and the status is `provisioning_failed`. If the primary identifier is unverified, the status reflects that instead. Read `stopReason` on the webhook event in that case.
+With SDK 6.10.0 or later, `legalEntities.get()` exposes `registrationStop.reason` when getpeppr stopped registration and the status is `provisioning_failed`. If the primary identifier is unverified, the status reflects that instead. Read `stopReason` on the webhook event in that case. If either field reads `not_eligible`, contact support before retrying.
 
 See the full [Webhooks guide](https://getpeppr.dev/docs/webhooks/) for payload shapes, the `Getpeppr-Signature` format, and retry behaviour.
 

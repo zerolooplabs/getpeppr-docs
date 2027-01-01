@@ -234,7 +234,7 @@ Platform accounts manage their customers with a **master key** (a standard key g
 | `GET` | `/v1/legal-entities` | `legalEntities.list()` | List customers, newest first (paginated) |
 | `GET` | `/v1/legal-entities/:id` | `legalEntities.get()` | Read one customer and its status |
 | `DELETE` | `/v1/legal-entities/:id` | `legalEntities.archive()` | Archive (soft-delete) a customer; archived customers can no longer send |
-| `POST` | `/v1/legal-entities/:id/attestation` | `legalEntities.requestAttestation()` | Production: send or refresh the customer authorisation email (`202`) |
+| `POST` | `/v1/legal-entities/:id/attestation` | `legalEntities.requestAttestation()` | In production, send or refresh the authorisation email. After `provisioning_failed`, fix the cause and call again to start a new 30-day window without another email or authorisation (`202`) |
 | `POST` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.requestFormalAgreement()` | France: issue a signing link in the sandbox only (`201`). Production master keys receive `422 legal_entities.fr_annuaire_production_unavailable` |
 | `GET` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.getFormalAgreement()` | France: read the formal agreement's state |
 | `DELETE` | `/v1/legal-entities/:id/formal-agreement` | `legalEntities.revokeFormalAgreement()` | France: relay the company's written revocation (`?agreementNumber=`) |
@@ -357,8 +357,8 @@ console.log(event.type); // e.g. "invoice.sent"
 | `legal_entity.verification_failed` | Platform sub-tenant registry verification failed |
 | `legal_entity.unsupported_scheme` | Platform sub-tenant identifier uses a scheme with no automatic validator |
 | `legal_entity.awaiting_authz` | Platform sub-tenant authorisation email is awaiting customer action |
-| `legal_entity.awaiting_release` | Production: platform sub-tenant authorised, but another Peppol access point still holds the address; getpeppr registers it automatically once released (`heldBy` names that access point's SMP host when known) |
-| `legal_entity.registration_failed` | Platform sub-tenant identity verified but network (SMP) registration failed |
+| `legal_entity.awaiting_release` | In production, the sub-tenant has authorised registration, but another Peppol access point holds the address (`heldBy` names its SMP host when known). getpeppr registers the identifier once it finds the address free. The normal window is 30 days. Only if registration is paused at the deadline can getpeppr make one last attempt within the next 24 hours. |
+| `legal_entity.registration_failed` | Network registration failed. The event carries `reason` if publication failed or the window expired, or `stopReason` if getpeppr stopped registration in production, even before the deadline. The two fields never appear together. |
 | `legal_entity.send_ready` | A send-only sub-tenant (`networkRole: "send_only"`) is ready to send: its authority is proven and another access point receives its invoices. `legal_entity.registered` is never sent for this role |
 | `legal_entity.suspended` | A send-only sub-tenant can no longer send; `suspension.reasons` says why (receiving registration not found, lost or unverifiable, or blocked by getpeppr) |
 | `legal_entity.resumed` | A suspended send-only sub-tenant can send again. For these three events only the latest transition is delivered: order them by `occurredAt` per `legalEntityId`, and treat `status` on the legal entity as authoritative |
@@ -370,6 +370,10 @@ console.log(event.type); // e.g. "invoice.sent"
 | `inbound.document.undeliverable` | A document addressed to your account was received from the Peppol network but could not be delivered to you (for example `reason: "send_only_entity"`). Also sent to endpoints subscribed to the reception event of that document's type |
 | `test.ping` | Test event sent during endpoint setup |
 | `*` | Wildcard — subscribes to every event type except `invoice.status_changed`, which is opt-in |
+
+**Tracking a registration in production.** A past-due or suspended platform contract or a new identity check pauses registration. If the pause lasts until `registrationDetail.waitingUntil`, getpeppr checks once more. It makes the final attempt only if the cause has cleared by that check. Otherwise it stops registration. Calling `legalEntities.requestAttestation()` after the deadline but before that last check can return `409`. Wait for `legal_entity.registered` or `legal_entity.registration_failed` before closing your follow-up.
+
+With SDK 6.10.0 or later, `legalEntities.get()` exposes `registrationStop.reason` when getpeppr stopped registration and the status is `provisioning_failed`. If the primary identifier is unverified, the status reflects that instead. Read `stopReason` on the webhook event in that case. If either field reads `not_eligible`, contact support before retrying.
 
 See the full [Webhooks guide](https://getpeppr.dev/docs/webhooks/) for payload shapes, the `Getpeppr-Signature` format, and retry behaviour.
 

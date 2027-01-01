@@ -24,14 +24,13 @@
 # empty on the TypeScript path — the host name lives in the SDK default, not in
 # the source — which is why the third guard exists.) `npm ci --ignore-scripts`
 # runs no package lifecycle script. The job reaches the network to install from
-# npm and PyPI and to restore the setup-node cache; the CHECKS themselves make
+# npm and PyPI. The CHECKS themselves make
 # one outbound request between them, an anonymous GET of the public OpenAPI spec.
 # check:runtime exercises the local webhook and intercepted Python/TypeScript requests.
 #
-# This job EXECUTES code that a pull request controls. That is safe here and only
-# here because the trigger is `pull_request`, never `pull_request_target`: GitHub
-# passes no secret to the runner for a fork, and the token is read-only. Adding
-# `pull_request_target` would turn every line below into an exfiltration path.
+# Fork and Dependabot PRs execute untrusted code. Keep pull_request, a
+# read-only token, no persisted checkout credentials and no shared cache.
+# External changes to workflows must be reviewed before runner admission.
 name: CI
 
 on:
@@ -54,7 +53,8 @@ concurrency:
 jobs:
   examples:
     name: Examples compile, parse and run
-    runs-on: ubuntu-latest
+    runs-on: ubicloud-standard-2-ubuntu-2404
+    timeout-minutes: 10
     steps:
       # Actions are pinned to the commit their tag resolved to on 2026-09-04:
       # only a full SHA is immutable, and a moved tag would change what runs on
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "22"
-          cache: npm
+          package-manager-cache: false
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
